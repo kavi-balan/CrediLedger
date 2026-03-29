@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Login | CrediLedger</title>
+    <link rel="stylesheet" href="../css/style.css" />
+    <style>
+      /* Styling for the helper text */
+      .borrower-note {
+        margin-top: 20px;
+        padding: 16px;
+        background: var(--gray-50);
+        border-radius: var(--radius-lg);
+        border: 1px dashed var(--primary-light);
+        font-size: var(--font-size-sm);
+        color: var(--gray-600);
+        line-height: 1.5;
+      }
+      .borrower-note strong {
+        color: var(--primary);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="auth-container">
+      <div class="auth-card">
+        <div class="auth-logo">
+          <h1>CrediLedger</h1>
+          <p>Secure Lender & Borrower Access</p>
+        </div>
+
+        <form id="loginForm" class="auth-form">
+          <div class="form-group">
+            <label class="form-label">Email Address</label>
+            <input
+              type="email"
+              id="email"
+              class="form-input"
+              placeholder="name@company.com"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Password</label>
+            <input
+              type="password"
+              id="password"
+              class="form-input"
+              placeholder="••••••••"
+              required
+            />
+          </div>
+
+          <button type="submit" id="loginBtn" class="btn btn-primary btn-block">
+            <span>Sign In</span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+              <path fill-rule="evenodd" d="M1 8a.5.5 0 0 1 .5-.5h11.793l-3.147-3.146a.5.5 0 0 1 .708-.708l4 4a.5.5 0 0 1 0 .708l-4 4a.5.5 0 0 1-.708-.708L13.293 8.5H1.5A.5.5 0 0 1 1 8z"/>
+            </svg>
+          </button>
+        </form>
+
+        <div
+          id="error-msg"
+          class="text-danger text-center mt-4"
+          style="display: none; font-weight: 500;"
+        ></div>
+
+        <div class="borrower-note mt-4">
+          <strong>Note for Borrowers:</strong> Access is provided by your lender. Please use the credentials shared with you.
+        </div>
+
+        <p class="auth-footer">
+          New Lender?
+          <a href="signup.html" class="fw-bold">Create Business Account</a>
+        </p>
+      </div>
+    </div>
+
+    <script type="module">
+      import { auth, db } from "../js/firebase.js";
+      import { signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js";
+      import {
+        collection,
+        query,
+        where,
+        getDocs,
+      } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+      const loginForm = document.getElementById("loginForm");
+      const errorDiv = document.getElementById("error-msg");
+      const btn = document.getElementById("loginBtn");
+
+      loginForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const email = document.getElementById("email").value;
+        const pass = document.getElementById("password").value;
+
+        errorDiv.style.display = "none";
+        btn.innerText = "Checking Credentials...";
+        btn.disabled = true;
+
+        try {
+          // --- STEP 1: Try Lender Login (Firebase Auth) ---
+          try {
+            await signInWithEmailAndPassword(auth, email, pass);
+            window.location.href = "../ml/dashboard.html";
+            return;
+          } catch (authErr) {
+            console.log("Auth failed, checking borrower database...");
+          }
+
+          // --- STEP 2: Try Borrower Login (Firestore Lookup) ---
+          const q = query(
+            collection(db, "borrowers"),
+            where("email", "==", email),
+            where("password", "==", pass),
+          );
+
+          const querySnapshot = await getDocs(q);
+
+          if (!querySnapshot.empty) {
+            const borrowerDoc = querySnapshot.docs[0];
+            const borrowerData = borrowerDoc.data();
+
+            // Store session
+            localStorage.setItem("borrowerId", borrowerDoc.id);
+            localStorage.setItem("borrowerData", JSON.stringify(borrowerData));
+
+            window.location.href = "../borrower/home.html";
+          } else {
+            throw new Error(
+              "Invalid credentials. If you are a borrower, please contact your lender.",
+            );
+          }
+        } catch (err) {
+          errorDiv.innerText = err.message;
+          errorDiv.style.display = "block";
+          btn.innerText = "Sign In";
+          btn.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Create Loan | Digital Credit Record</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+  <header class="dashboard-header">
+    <div class="user-info">
+      <h1>Issue New Loan</h1>
+      <p>Set loan amount and frequency</p>
+    </div>
+    <a href="dashboard.html" class="btn-secondary" style="text-decoration:none;">Cancel</a>
+  </header>
+
+  <main class="container">
+    <div class="card" style="max-width: 600px; margin: 2rem auto;">
+      <form id="loan-form">
+        <h3 class="section-title" style="margin-top: 0;">Loan Details</h3>
+        
+        <div class="form-group">
+          <label class="form-label">Select Borrower ID</label>
+          <input type="text" id="loan-borrower-id" class="form-input" placeholder="Paste Borrower ID here" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Loan Type</label>
+          <select id="loan-type" class="form-select">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Disbursed Amount (₹)</label>
+          <input type="number" id="disbursed" class="form-input" placeholder="Amount given" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Total Receivable (₹)</label>
+          <input type="number" id="receivable" class="form-input" placeholder="Amount to collect" required>
+        </div>
+
+        <button type="submit" id="saveLoanBtn" class="btn btn-primary btn-block" style="margin-top: 1rem;">Create Credit Record</button>
+      </form>
+    </div>
+  </main>
+
+  <script type="module">
+    import { auth, db } from "../js/firebase.js";
+    import { collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+    document.getElementById("loan-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("saveLoanBtn");
+      btn.disabled = true;
+
+      try {
+        await addDoc(collection(db, "creditRecords"), {
+          borrowerId: document.getElementById("loan-borrower-id").value,
+          moneyLenderId: auth.currentUser.uid,
+          type: document.getElementById("loan-type").value,
+          disbursedAmount: Number(document.getElementById("disbursed").value),
+          totalReceivable: Number(document.getElementById("receivable").value),
+          paidAmount: 0,
+          remainingAmount: Number(document.getElementById("receivable").value),
+          status: "active",
+          createdAt: serverTimestamp()
+        });
+
+        alert("Loan Record Created!");
+        window.location.href = "borrowers.html";
+      } catch (err) {
+        alert(err.message);
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

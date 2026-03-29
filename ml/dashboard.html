@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lender Dashboard | CrediLedger</title>
+    <link rel="stylesheet" href="../css/style.css" />
+  </head>
+  <body>
+    <header class="dashboard-header" style="justify-content: center; background: transparent; box-shadow: none; padding: 2rem 1rem 1rem;">
+      <div class="user-info" style="text-align: center;">
+        <p style="text-transform: uppercase; letter-spacing: 2px; font-size: 0.85rem; color: var(--gray-500); margin-bottom: 0.5rem;">Money Lender Dashboard</p>
+        <h1 style="font-size: 2.5rem; background: var(--gradient-primary); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; margin: 0;">
+          Welcome, <span id="userName">...</span>
+        </h1>
+      </div>
+      <button onclick="handleLogout()" class="btn btn-secondary" style="position: absolute; right: 2rem; top: 2rem; border-radius: 99px; padding: 0.5rem 1.5rem;">Logout</button>
+    </header>
+
+    <main class="container" style="max-width: 1100px; display: grid; gap: 2rem; padding-bottom: 2rem;">
+      
+      <!-- Financial Stats Row -->
+      <section class="stats-grid lender-stats-grid" style="gap: 1.5rem;">
+        <div class="stat-card success" style="text-align: center; border-radius: 20px; padding: 2rem;">
+          <div class="stat-label">Today's Collection</div>
+          <div class="stat-value" id="todaysCollection" style="font-size: 2.2rem;">₹0</div>
+        </div>
+        <div class="stat-card danger" style="text-align: center; border-radius: 20px; padding: 2rem;">
+          <div class="stat-label">Outstanding Amount</div>
+          <div class="stat-value" id="totalReceivable" style="font-size: 2.2rem;">₹0</div>
+        </div>
+        <div class="stat-card info" style="text-align: center; border-radius: 20px; padding: 2rem;">
+          <div class="stat-label">Net Return</div>
+          <div class="stat-value" id="netReturn" style="font-size: 2.2rem;">₹0</div>
+        </div>
+      </section>
+
+      <div class="lender-main-layout" style="display: grid; gap: 2rem;">
+        
+        <!-- Quick Actions (Left) -->
+        <section class="menu-grid lender-actions-grid" style="gap: 1rem;">
+          <div class="menu-card" onclick="goToBorrowers()" style="height: 100%; aspect-ratio: 1/1; border-radius: 24px;">
+            <span class="icon" style="font-size: 3rem;">👥</span>
+            <h4>Borrowers</h4>
+            <p style="font-size: 0.8rem;">Clients List</p>
+          </div>
+          <div class="menu-card" onclick="goToMoneyEntry()" style="height: 100%; aspect-ratio: 1/1; border-radius: 24px; background: linear-gradient(135deg, #fff 0%, #f0fdf4 100%); border: 1px solid var(--success);">
+            <span class="icon" style="font-size: 3rem;">💸</span>
+            <h4 style="color: var(--success);">Money Entry</h4>
+            <p style="font-size: 0.8rem;">Add Collection</p>
+          </div>
+          <div class="menu-card" onclick="goToReports()" style="height: 100%; aspect-ratio: 1/1; border-radius: 24px;">
+            <span class="icon" style="font-size: 3rem;">📊</span>
+            <h4>Reports</h4>
+            <p style="font-size: 0.8rem;">Analog/Stats</p>
+          </div>
+        </section>
+
+        <!-- Operational Stats (Right Panel) -->
+        <section class="card" style="padding: 1.5rem; display: flex; flex-direction: column; justify-content: center; gap: 1rem; border-radius: 24px;">
+            <h4 style="margin: 0; font-size: 1rem; color: var(--gray-400); text-transform: uppercase;">Overview</h4>
+            
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--gray-100); padding-bottom: 0.5rem;">
+                <span class="text-muted">Total Borrowers</span>
+                <strong style="font-size: 1.2rem;" id="totalBorrowers">0</strong>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--gray-100); padding-bottom: 0.5rem;">
+                <span class="text-muted">Active Loans</span>
+                <strong style="font-size: 1.2rem; color: var(--primary);" id="activeCount">0</strong>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="text-muted">Finished Loans</span>
+                <strong style="font-size: 1.2rem; color: var(--success);" id="finishedCount">0</strong>
+            </div>
+        </section>
+
+      </div>
+    </main>
+
+    <script type="module" src="../js/dashboard.js"></script>
+  </body>
+</html>

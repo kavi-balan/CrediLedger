@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Messages | CrediLedger</title>
+    <link rel="stylesheet" href="../css/style.css" />
+    <style>
+      .msg-card {
+        background: white;
+        padding: 15px;
+        border-radius: 12px;
+        margin-bottom: 12px;
+        border-left: 5px solid #2c7be5;
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+        animation: fadeIn 0.4s ease-in;
+      }
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .msg-date {
+        font-size: 11px;
+        color: #95aac9;
+        margin-bottom: 5px;
+        display: block;
+        font-weight: bold;
+      }
+      .msg-text {
+        font-size: 14px;
+        color: #12263f;
+        line-height: 1.5;
+      }
+
+      /* Style for unread messages */
+      .unread {
+        border-left-color: #e63757;
+        background: #fffcfc;
+      }
+      .unread-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background: #e63757;
+        border-radius: 50%;
+        margin-right: 5px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="dashboard-header">
+      <div class="user-info">
+        <h1>Messages</h1>
+        <p>Your activity alerts</p>
+      </div>
+      <a
+        href="home.html"
+        class="btn btn-secondary"
+        style="text-decoration: none"
+        >Back</a
+      >
+    </header>
+
+    <main class="container" id="msg-list">
+      <div class="text-center p-4 text-muted">
+        <p>Loading messages...</p>
+      </div>
+    </main>
+
+    <script type="module">
+      import { db } from "../js/firebase.js";
+      import {
+        collection,
+        query,
+        where,
+        onSnapshot,
+        doc,
+        updateDoc,
+        writeBatch,
+      } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+      // 1. UNIVERSAL LOGIN CHECK: Get ID from LocalStorage
+      const bId = localStorage.getItem("borrowerId");
+
+      if (!bId) {
+        window.location.href = "../auth/login.html";
+      } else {
+        // Start Real-time listener
+        syncNotifications(bId);
+      }
+
+      function syncNotifications(borrowerId) {
+        const msgList = document.getElementById("msg-list");
+
+        // 2. Real-time Query (onSnapshot, removed orderBy - will sort client-side)
+        const qN = query(
+          collection(db, "notifications"),
+          where("borrowerId", "==", borrowerId),
+        );
+
+        onSnapshot(
+          qN,
+          async (snapshot) => {
+            if (snapshot.empty) {
+              msgList.innerHTML =
+                "<p style='text-align:center; padding:40px; color:#95aac9;'>No messages yet.</p>";
+              return;
+            }
+
+            // Convert to array and sort by date descending (client-side)
+            const messages = snapshot.docs
+              .map((tDoc) => ({ id: tDoc.id, ...tDoc.data() }))
+              .sort((a, b) => {
+                const dateA = a.date?.seconds || 0;
+                const dateB = b.date?.seconds || 0;
+                return dateB - dateA; // Descending order
+              });
+
+            let html = "";
+            const unreadIds = [];
+
+            messages.forEach((n) => {
+              const isUnread = n.isRead === false;
+              if (isUnread) {
+                unreadIds.push(n.id);
+              }
+
+              // Formating Date
+              const dt = n.date
+                ? new Date(n.date.seconds * 1000).toLocaleString("en-IN", {
+                    day: "2-digit",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "Just now";
+
+              html += `
+                        <div class="msg-card ${isUnread ? "unread" : ""}" onclick="markAsRead('${n.id}')">
+                            <span class="msg-date">
+                                ${isUnread ? '<span class="unread-dot"></span>' : ""}
+                                ${dt}
+                            </span>
+                            <div class="msg-text">${n.message}</div>
+                        </div>`;
+            });
+
+            msgList.innerHTML = html;
+
+            // Automatically mark all displayed unread messages as read
+            if (unreadIds.length > 0) {
+              try {
+                // Use a short timeout to allow the user to see the "unread" status briefly (optional, keeping it immediate for now to ensure consistency)
+                const batch = writeBatch(db);
+                unreadIds.forEach((id) => {
+                  const ref = doc(db, "notifications", id);
+                  batch.update(ref, { isRead: true });
+                });
+                await batch.commit();
+                console.log(`[NOTIFICATIONS] Auto-marked ${unreadIds.length} messages as read.`);
+              } catch (err) {
+                console.error("[NOTIFICATIONS] Error batch marking read:", err);
+              }
+            }
+          },
+          (err) => {
+            console.error("Listener Error:", err);
+            // If you see a Red error about 'Index', click the link in your console F12
+            msgList.innerHTML =
+              "<p style='text-align:center; color:red;'>Index required. Check F12 console for the link.</p>";
+          },
+        );
+      }
+
+      // Function to mark individual messages as read when clicked
+      window.markAsRead = async (docId) => {
+        try {
+          const msgRef = doc(db, "notifications", docId);
+          await updateDoc(msgRef, { isRead: true });
+        } catch (e) {
+          console.error("Error marking read:", e);
+        }
+      };
+    </script>
+  </body>
+</html>

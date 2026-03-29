@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Borrower List | CrediLedger</title>
+    <link rel="stylesheet" href="../css/style.css" />
+  </head>
+  <body>
+    <header class="dashboard-header">
+      <div class="user-info">
+        <h1>My Borrowers</h1>
+        <p>Lender: <span id="lender-name">...</span></p>
+      </div>
+      <a
+        href="dashboard.html"
+        class="btn btn-secondary"
+        style="text-decoration: none"
+        >Home</a
+      >
+    </header>
+
+    <main class="container">
+      <div class="mb-3">
+        <button id="add-borrower-btn" class="btn btn-primary btn-block">
+          + Add New Borrower
+        </button>
+      </div>
+
+      <div class="search-box">
+        <span class="search-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 16 16">
+            <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z"/>
+          </svg>
+        </span>
+        <input
+          type="text"
+          id="borrowerSearch"
+          class="search-input"
+          placeholder="Search by name, phone, or alias..."
+        />
+      </div>
+
+      <div id="borrower-list">
+        <p>Loading borrowers...</p>
+      </div>
+    </main>
+
+    <script type="module">
+      import { auth, db } from "../js/firebase.js";
+      import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js";
+      import {
+        collection,
+        query,
+        where,
+        getDocs,
+        doc,
+        getDoc,
+      } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+      let borrowersArray = []; // To store borrowers for searching
+
+      onAuthStateChanged(auth, async (user) => {
+        if (user) {
+          // Fetch lender name for header
+          const userDoc = await getDoc(doc(db, "users", user.uid));
+          if (userDoc.exists())
+            document.getElementById("lender-name").innerText =
+              userDoc.data().name;
+
+          loadBorrowers(user.uid);
+        } else {
+          window.location.href = "../auth/login.html";
+        }
+      });
+
+      async function loadBorrowers(lenderUid) {
+        const listDiv = document.getElementById("borrower-list");
+        try {
+          const q = query(
+            collection(db, "borrowers"),
+            where("lenderId", "==", lenderUid),
+          );
+          const querySnapshot = await getDocs(q);
+
+          borrowersArray = []; // Reset array
+          querySnapshot.forEach((docSnap) => {
+            borrowersArray.push({ id: docSnap.id, ...docSnap.data() });
+          });
+
+          renderBorrowers(borrowersArray);
+        } catch (e) {
+          console.error(e);
+          listDiv.innerHTML = "<p>Error loading borrowers.</p>";
+        }
+      }
+
+      // Function to draw the list on the screen
+      function renderBorrowers(data) {
+        const listDiv = document.getElementById("borrower-list");
+        if (data.length === 0) {
+          listDiv.innerHTML = "<p>No borrowers found matching your search.</p>";
+          return;
+        }
+
+        let html = "";
+        data.forEach((borrower) => {
+          // Mask phone number (e.g., ******3210)
+          const maskedPhone = borrower.phone
+            ? "******" + borrower.phone.slice(-4)
+            : "N/A";
+
+          html += `
+          <div class="borrower-card">
+            <div class="b-info">
+              <h4>${borrower.firstName} ${borrower.lastName}</h4>
+              <p>${borrower.alias || "No Alias"} | ${maskedPhone} | ID: ${borrower.id.substring(0, 6)}</p>
+            </div>
+            <a href="borrower-detail.html?id=${borrower.id}" class="btn-view">Details</a>
+          </div>
+        `;
+        });
+        listDiv.innerHTML = html;
+      }
+
+      // Search logic: Filter the array when user types
+      document
+        .getElementById("borrowerSearch")
+        .addEventListener("input", (e) => {
+          const term = e.target.value.toLowerCase();
+          const filtered = borrowersArray.filter(
+            (b) =>
+              b.firstName.toLowerCase().includes(term) ||
+              b.lastName.toLowerCase().includes(term) ||
+              (b.alias && b.alias.toLowerCase().includes(term)) ||
+              b.phone.includes(term),
+          );
+          renderBorrowers(filtered);
+        });
+
+      document.getElementById("add-borrower-btn").onclick = () =>
+        (window.location.href = "add-borrower.html");
+    </script>
+  </body>
+</html>

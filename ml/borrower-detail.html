@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Borrower Details | CrediLedger</title>
+  <link rel="stylesheet" href="../css/style.css">
+    <!-- Styles moved to style.css -->
+</head>
+<body>
+  <header class="dashboard-header">
+    <div class="user-info">
+      <h1>Borrower File</h1>
+      <p>CrediLedger Ledger System</p>
+    </div>
+    <a href="borrowers.html" class="btn-back-large">← Back</a>
+  </header>
+
+  <main class="container">
+    <div style="display: flex; flex-direction: column; gap: 20px; max-width: 600px; margin: 0 auto;"> <!-- Reduced max-width to 600px -->
+      <!-- Profile Section -->
+      <section class="card" style="padding: 1.5rem;"> <!-- Reduced padding -->
+        <a href="#" id="edit-link" class="btn btn-secondary btn-sm" style="float: right; padding: 0.25rem 0.75rem; font-size: 0.8rem;">✏️ Edit</a>
+        <h3 class="section-title" style="margin-top: 0; margin-bottom: 1rem; font-size: 1.25rem;">Profile Details</h3> <!-- Reduced font size -->
+        <div class="list-item-packed"><span class="text-muted" style="width: 100px;">Name:</span><span class="fw-bold" style="font-size: 1rem;" id="bName">Loading...</span></div>
+        <div class="list-item-packed"><span class="text-muted" style="width: 100px;">Alias:</span><span id="bAlias">--</span></div>
+        <div class="list-item-packed"><span class="text-muted" style="width: 100px;">Phone:</span><span id="phone">--</span></div>
+        <div class="list-item-packed"><span class="text-muted" style="width: 100px;">Address:</span><span id="address">--</span></div>
+        <div class="list-item-packed"><span class="text-muted" style="width: 100px;">System ID:</span><span style="font-size: 0.85rem;" id="sysId">--</span></div>
+      </section>
+
+      <!-- History Section -->
+      <div style="background: white; padding: 1.5rem; border-radius: var(--radius-xl); border: 1px solid rgba(0,0,0,0.05);"> <!-- Added container style matching card but simpler -->
+        <div id="reloan-section" style="display:none; margin-bottom: 20px; border: 2px dashed var(--success); padding: 10px; border-radius: var(--radius-lg); text-align: center; background: rgba(16, 185, 129, 0.05);">
+            <p style="color: var(--success); font-weight: bold; margin-bottom: 5px; font-size: 1rem;">Previous Loan Finished!</p>
+            <button id="reloan-btn" class="btn btn-success" style="width:auto; padding: 8px 15px; font-size: 0.9rem;">
+                🔄 Start New Cycle
+            </button>
+        </div>
+
+        <h3 style="margin-top: 0; margin-bottom: 1rem; font-size: 1.25rem; border-bottom: 1px solid var(--gray-200); padding-bottom: 0.5rem;">Loan & Payment History</h3>
+        <div id="loan-list-container">
+            <p class="text-muted">Loading records...</p>
+        </div>
+      </div>
+    </div>
+    
+    <button onclick="window.print()" class="btn btn-secondary btn-block" style="margin-top:2rem;">📄 Print Full Statement</button>
+  </main>
+
+  <script type="module">
+    import { auth, db } from "../js/firebase.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js";
+    import { doc, getDoc, collection, query, where, getDocs, deleteDoc, updateDoc, increment, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+    const bid = new URLSearchParams(window.location.search).get("id");
+
+    const NotificationService = {
+      showToast(msg) {
+        const toast = document.createElement("div");
+        toast.className = "toast";
+        toast.innerText = msg;
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 4000);
+      },
+      async notifyBorrower(borrowerId, borrowerName, phone, amount, action) {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        let msg = action === "REVERSED" 
+          ? `⚠️ Alert: Payment of ₹${amount} was REVERSED at ${time}. Your balance increased.`
+          : `✅ Confirmed: ₹${amount} received at ${time}.`;
+
+        try {
+          await addDoc(collection(db, "notifications"), {
+            borrowerId: borrowerId,
+            message: msg,
+            date: serverTimestamp(),
+            isRead: false
+          });
+          this.showToast(`Notification sent to ${borrowerName}`);
+        } catch (err) { console.error(err); }
+      }
+    };
+
+    // UPDATED: Now handles Reversals as NEW entries instead of deletions
+    window.deleteTxn = async (tid, amt, lid) => {
+      if (!confirm(`This will record a Reversal Entry of -₹${amt}. Proceed?`)) return;
+      try {
+        const bName = document.getElementById("bName").innerText;
+        const bPhone = document.getElementById("phone").innerText;
+
+        // 1. Delete the original wrong transaction
+        await deleteDoc(doc(db, "transactions", tid));
+        
+        // 2. Add a NEW Reversal Transaction (Negative Value)
+        await addDoc(collection(db, "transactions"), {
+            borrowerId: bid,
+            creditRecordId: lid,
+            amount: -amt, // Stores as -1000
+            date: serverTimestamp(),
+            type: "reversal"
+        });
+
+        // 3. Adjust the loan balance back up
+        await updateDoc(doc(db, "creditRecords", lid), { 
+          remainingAmount: increment(amt), 
+          status: "active" 
+        });
+
+        // 4. Trigger Notification
+        await NotificationService.notifyBorrower(bid, bName, bPhone, amt, "REVERSED");
+
+        setTimeout(() => location.reload(), 1500);
+      } catch (e) { alert("Error: " + e.message); }
+    };
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user || !bid) return window.location.href = "../auth/login.html";
+      document.getElementById("edit-link").href = `edit-borrower.html?id=${bid}`;
+
+      try {
+        const [bSnap, lSnap, tSnap] = await Promise.all([
+          getDoc(doc(db, "borrowers", bid)),
+          getDocs(query(collection(db, "creditRecords"), where("borrowerId", "==", bid))),
+          getDocs(query(collection(db, "transactions"), where("borrowerId", "==", bid)))
+        ]);
+
+        if (bSnap.exists()) {
+          const d = bSnap.data();
+          document.getElementById("bName").innerText = d.firstName + " " + d.lastName;
+          document.getElementById("bAlias").innerText = d.alias || "No Alias";
+          document.getElementById("phone").innerText = d.phone;
+          document.getElementById("address").innerText = d.address || "No Address Provided";
+          document.getElementById("sysId").innerText = bid;
+        }
+
+        const txnsByLoan = {};
+        tSnap.docs.forEach(tDoc => {
+            const tData = tDoc.data();
+            const lid = tData.creditRecordId;
+            if (!txnsByLoan[lid]) txnsByLoan[lid] = [];
+            txnsByLoan[lid].push({ id: tDoc.id, ...tData });
+        });
+
+        let lHtml = "";
+        let hasActiveLoan = false;
+
+        const sortedLoans = lSnap.docs.map(d => ({id: d.id, ...d.data()}))
+                                    .sort((a,b) => (b.startDate?.seconds || 0) - (a.startDate?.seconds || 0));
+
+        sortedLoans.forEach(loan => {
+          if(loan.status === 'active') hasActiveLoan = true;
+
+          let historyHtml = "";
+          const myTxns = txnsByLoan[loan.id] || [];
+          myTxns.sort((a,b) => (b.date?.seconds || 0) - (a.date?.seconds || 0));
+          
+          myTxns.forEach(t => {
+            const dt = t.date ? new Date(t.date.seconds * 1000).toLocaleDateString('en-IN') : "Recent";
+            const isNeg = t.amount < 0;
+            
+            historyHtml += `
+              <div class="history-item-packed">
+                <span>${dt}</span>
+                <strong style="color:${isNeg ? '#e63757' : '#28a745'};">
+                    ${isNeg ? '' : '+'} ₹${t.amount}
+                </strong>
+                <span>
+                    ${!isNeg ? `<button class="delete-txn" onclick="deleteTxn('${t.id}', ${t.amount}, '${loan.id}')">Reverse</button>` : `<small style="color:#888;">REVERSED</small>`}
+                </span>
+              </div>`;
+          });
+
+          lHtml += `
+            <div class="card" style="border-left: 6px solid ${loan.status==='active'?'var(--success)':'var(--gray-500)'}; margin-bottom: 1.5rem;">
+              <div style="display:flex; justify-content:space-between; align-items: center; margin-bottom: 15px;">
+                <span class="text-muted" style="font-size:0.75rem; font-weight:bold;">${loan.type.toUpperCase()} LOAN</span>
+                <span class="badge ${loan.status==='active'?'badge-soft-success':'badge-soft-secondary'}">
+                    ● ${loan.status.toUpperCase()}
+                </span>
+              </div>
+              
+              <!-- Clean Structured Loan Stats -->
+              <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; background: var(--gray-50); padding: 15px; border-radius: var(--radius-lg); margin-bottom: 15px; text-align: center;">
+                <div>
+                    <div style="font-size: 0.7rem; text-transform: uppercase; color: var(--gray-500); font-weight: 600; margin-bottom: 4px;">Remaining</div>
+                    <div style="font-size: 1.1rem; font-weight: 800; color: var(--primary);">₹${loan.remainingAmount.toLocaleString('en-IN')}</div>
+                </div>
+                <div style="border-left: 1px solid var(--gray-200);">
+                    <div style="font-size: 0.7rem; text-transform: uppercase; color: var(--gray-500); font-weight: 600; margin-bottom: 4px;">Target</div>
+                    <div style="font-size: 1rem; font-weight: 700; color: var(--gray-700);">₹${loan.targetCollection.toLocaleString('en-IN')}</div>
+                </div>
+                <div style="border-left: 1px solid var(--gray-200);">
+                    <div style="font-size: 0.7rem; text-transform: uppercase; color: var(--gray-500); font-weight: 600; margin-bottom: 4px;">Givable</div>
+                    <div style="font-size: 1rem; font-weight: 700; color: var(--gray-700);">₹${loan.moneyGivable.toLocaleString('en-IN')}</div>
+                </div>
+              </div>
+              
+              <div class="calc-box" style="padding: 1rem;">
+                <p class="text-muted" style="font-size:0.75rem; font-weight:bold; border-bottom:1px solid var(--gray-200); padding-bottom:5px; margin-bottom:5px;">RECENT TRANSACTIONS</p>
+                ${historyHtml || "<p class='text-muted' style='text-align:center; font-size: 0.875rem;'>No payments yet.</p>"}
+              </div>
+            </div>`;
+        });
+
+        document.getElementById("loan-list-container").innerHTML = lHtml || "<p style='text-align:center; color:#999;'>No loan records found.</p>";
+
+        if(!hasActiveLoan) {
+            const section = document.getElementById("reloan-section");
+            section.style.display = "block";
+            document.getElementById("reloan-btn").onclick = () => { window.location.href = `reloan.html?id=${bid}`; };
+        }
+
+      } catch (err) { console.error("Load Error: ", err); }
+    });
+  </script>
+</body>
+</html>

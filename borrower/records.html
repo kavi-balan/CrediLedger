@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Loan Records | CrediLedger</title>
+    <link rel="stylesheet" href="../css/style.css" />
+    <!-- Styles moved to style.css -->
+  </head>
+  <body>
+    <header class="dashboard-header">
+      <div class="user-info">
+        <h1>Loan Records</h1>
+        <p>Your history with CrediLedger</p>
+      </div>
+      <a
+        href="home.html"
+        class="btn btn-secondary"
+        style="text-decoration: none"
+        >Back</a
+      >
+    </header>
+
+    <main class="container">
+      <div id="records-container">
+        <div class="text-center p-4 text-muted">
+          <p>Fetching your loan records...</p>
+        </div>
+      </div>
+    </main>
+
+    <script type="module">
+      import { db } from "../js/firebase.js";
+      import {
+        collection,
+        query,
+        where,
+        onSnapshot,
+      } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+      // 1. UNIVERSAL LOGIN CHECK (Using LocalStorage)
+      const bId = localStorage.getItem("borrowerId");
+
+      if (!bId) {
+        // Redirect if not logged in via your custom borrower login
+        window.location.href = "../auth/login.html";
+      } else {
+        // Start real-time sync for loan records
+        syncLoanRecords(bId);
+      }
+
+      function syncLoanRecords(borrowerId) {
+        const container = document.getElementById("records-container");
+
+        // 2. Query creditRecords where borrowerId matches
+        const q = query(
+          collection(db, "creditRecords"),
+          where("borrowerId", "==", borrowerId),
+        );
+
+        // 3. onSnapshot enables real-time updates when the Lender edits data
+        onSnapshot(
+          q,
+          (snapshot) => {
+            if (snapshot.empty) {
+              container.innerHTML =
+                "<p style='text-align:center; padding:50px; color:#95aac9;'>You have no loan records yet.</p>";
+              return;
+            }
+
+            // Sort documents by date (latest first)
+            const sortedDocs = snapshot.docs
+              .map((doc) => ({ id: doc.id, ...doc.data() }))
+              .sort((a, b) => {
+                const dateA = a.startDate?.seconds || a.createdAt?.seconds || 0;
+                const dateB = b.startDate?.seconds || b.createdAt?.seconds || 0;
+                return dateB - dateA;
+              });
+
+            let html = "";
+            sortedDocs.forEach((d) => {
+              const rawDate = d.startDate || d.createdAt;
+              const displayDate = rawDate
+                ? new Date(rawDate.seconds * 1000).toLocaleDateString("en-IN", {
+                    day: "2-digit",
+                    month: "long",
+                    year: "numeric",
+                  })
+                : "N/A";
+
+              const target = d.targetCollection || d.amount || 0;
+              const received = d.moneyGivable || d.disbursedAmount || 0;
+              const remaining = d.remainingAmount || 0;
+
+              html += `
+                        <div class="borrower-card" style="display: block;">
+                            <div class="d-flex justify-content-between align-items-center mb-3" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--gray-100); padding-bottom: 0.5rem;">
+                                <span class="badge badge-soft-info">${d.type || "Standard"} Loan</span>
+                                <span class="badge ${d.status === "active" ? "badge-soft-success" : "badge-soft-warning"}">
+                                    ● ${d.status ? d.status.toUpperCase() : "UNKNOWN"}
+                                </span>
+                            </div>
+                            
+                            <div class="list-item" style="padding: 0.5rem 0;">
+                                <span class="text-muted" style="font-size: 0.875rem;">Date of Issue</span>
+                                <span class="fw-bold">${displayDate}</span>
+                            </div>
+                            
+                            <div class="list-item" style="padding: 0.5rem 0;">
+                                <span class="text-muted" style="font-size: 0.875rem;">Total Payable</span>
+                                <span class="fw-bold">₹${Number(target).toLocaleString("en-IN")}</span>
+                            </div>
+
+                            <div class="list-item" style="padding: 0.5rem 0;">
+                                <span class="text-muted" style="font-size: 0.875rem;">Principal Received</span>
+                                <span class="fw-bold">₹${Number(received).toLocaleString("en-IN")}</span>
+                            </div>
+
+                            <div class="list-item" style="border-top: 1px solid var(--gray-100); padding-top: 10px; margin-top: 10px;">
+                                <span class="text-muted" style="font-size: 0.875rem;">Remaining Balance</span>
+                                <span class="fw-bold" style="color: ${d.status === "active" ? "var(--primary)" : "var(--gray-800)"}; font-size: 1.125rem;">
+                                    ₹${Number(remaining).toLocaleString("en-IN")}
+                                </span>
+                            </div>
+
+                            ${
+                              d.status === "active"
+                                ? `
+                            <div class="calc-box" style="padding: 0.75rem; margin-top: 1rem; font-size: 0.875rem; background: var(--warning-light); border-color: var(--warning);">
+                                ℹ️ This record is <b>Active</b>. Your payments are being updated daily by the lender.
+                            </div>`
+                                : `
+                            <div class="calc-box" style="padding: 0.75rem; margin-top: 1rem; font-size: 0.875rem; background: var(--success-light); border-color: var(--success);">
+                                ✅ This loan cycle has been successfully completed.
+                            </div>`
+                            }
+                        </div>
+                    `;
+            });
+
+            container.innerHTML = html;
+          },
+          (err) => {
+            console.error("Real-time Sync Error:", err);
+            container.innerHTML =
+              "<p style='text-align:center; color:red; padding:40px;'>Unable to load records. Check connection.</p>";
+          },
+        );
+      }
+    </script>
+  </body>
+</html>

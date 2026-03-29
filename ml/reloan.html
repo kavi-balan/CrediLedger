@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>New Loan Cycle | CrediLedger</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+  <header class="dashboard-header">
+    <h1>New Loan Cycle</h1>
+    <button onclick="history.back()" class="btn-secondary">Cancel</button>
+  </header>
+
+  <main class="container">
+    <div class="card" style="margin-bottom: 2rem; border-left: 6px solid var(--primary);">
+        <h3 id="displayName" style="margin-top: 0;">Loading...</h3>
+        <p id="displayAlias" class="text-muted" style="font-weight:bold; margin-bottom: 0;"></p>
+    </div>
+
+    <form id="reloan-form" class="card" style="max-width: 600px; margin: 0 auto;">
+      <h3 class="section-title" style="margin-top: 0;">Loan Configuration</h3>
+      
+      <div class="form-group">
+        <label class="form-label">Loan Type</label>
+        <select id="loanType" class="form-select">
+            <option value="daily">Daily Loan (10% Upfront)</option>
+            <option value="weekly">Weekly Loan (10% Upfront)</option>
+            <option value="monthly">Monthly Loan</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">New Loan Amount ₹</label>
+        <input type="number" id="targetAmount" class="form-input" placeholder="e.g. 50000" required>
+      </div>
+
+      <button type="submit" id="saveBtn" class="btn btn-primary btn-block" style="margin-top: 1rem;">
+          Activate New Loan
+      </button>
+    </form>
+  </main>
+
+  <script type="module">
+    import { auth, db } from "../js/firebase.js";
+    import { doc, getDoc, addDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+    const bid = new URLSearchParams(window.location.search).get("id");
+
+    // Load Borrower Details
+    (async () => {
+        const bSnap = await getDoc(doc(db, "borrowers", bid));
+        if(bSnap.exists()){
+            document.getElementById("displayName").innerText = bSnap.data().firstName + " " + bSnap.data().lastName;
+            document.getElementById("displayAlias").innerText = bSnap.data().alias || "";
+        }
+    })();
+
+    document.getElementById("reloan-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const target = Number(document.getElementById("targetAmount").value);
+      const type = document.getElementById("loanType").value;
+      const profit = (type === 'monthly') ? 0 : target * 0.10;
+      const givable = target - profit;
+
+      try {
+          await addDoc(collection(db, "creditRecords"), {
+            borrowerId: bid,
+            moneyLenderId: auth.currentUser.uid,
+            type: type,
+            targetCollection: target,
+            moneyGivable: givable,
+            remainingAmount: target,
+            status: "active",
+            createdAt: serverTimestamp()
+          });
+
+          alert("New Loan Activated!");
+          window.location.href = `borrower-detail.html?id=${bid}`;
+      } catch(err) { alert(err.message); }
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Quick Collection | CrediLedger</title>
+    <link rel="stylesheet" href="../css/style.css" />
+  </head>
+  <body>
+    <header class="dashboard-header">
+      <div class="user-info">
+        <h1>Daily Collection</h1>
+        <p id="lName">Lender...</p>
+      </div>
+      <a
+        href="dashboard.html"
+        class="btn btn-secondary"
+        style="text-decoration: none"
+        >Home</a
+      >
+    </header>
+
+    <main class="container">
+      <div class="filter-bar">
+        <input
+          type="text"
+          id="search"
+          class="form-input"
+          placeholder="Search name/alias..."
+          oninput="filter()"
+        />
+        <select id="city" class="form-select" onchange="filter()">
+          <option value="">All Areas</option>
+        </select>
+        <select id="type" class="form-select" onchange="filter()">
+          <option value="">All Types</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+        </select>
+      </div>
+
+      <div class="table-container">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Borrower</th>
+              <th>Area</th>
+              <th>Balance</th>
+              <th>Amount</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="list">
+            <tr>
+              <td colspan="5" class="text-center p-4">Loading borrowers...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+
+    <script type="module">
+      import { auth, db } from "../js/firebase.js";
+      import {
+        collection,
+        query,
+        where,
+        getDocs,
+        addDoc,
+        serverTimestamp,
+        doc,
+        updateDoc,
+        increment,
+        getDoc,
+      } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+      let data = [],
+        uid = "";
+
+      // Notification Service Logic
+      const NotificationService = {
+        showToast(msg) {
+          const toast = document.createElement("div");
+          toast.className = "toast";
+          toast.innerText = msg;
+          document.body.appendChild(toast);
+          setTimeout(() => toast.remove(), 4000);
+        },
+        async notifyBorrower(bid, name, amount) {
+          const time = new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+          const msg = `✅ Payment Confirmed: ₹${amount} received at ${time}. Your balance has been updated.`;
+
+          try {
+            // SAVE TO FIREBASE so borrower can see it in their inbox
+            await addDoc(collection(db, "notifications"), {
+              borrowerId: bid,
+              message: msg,
+              date: serverTimestamp(),
+              isRead: false,
+            });
+
+            this.showToast(`Message sent to ${name}`);
+          } catch (e) {
+            console.error("Notification failed", e);
+          }
+        },
+      };
+
+      auth.onAuthStateChanged(async (user) => {
+        if (!user) return (window.location.href = "../auth/login.html");
+        uid = user.uid;
+
+        const lSnap = await getDoc(doc(db, "users", uid));
+        if (lSnap.exists())
+          document.getElementById("lName").innerText = lSnap.data().name;
+
+        const [bS, rS] = await Promise.all([
+          getDocs(
+            query(
+              collection(db, "borrowers"),
+              where("lenderId", "==", uid),
+            ),
+          ),
+          getDocs(
+            query(
+              collection(db, "creditRecords"),
+              where("lenderId", "==", uid),
+              where("status", "==", "active"),
+            ),
+          ),
+        ]);
+
+        const rMap = {};
+        rS.forEach(
+          (d) => (rMap[d.data().borrowerId] = { id: d.id, ...d.data() }),
+        );
+        const cities = new Set();
+
+        data = bS.docs
+          .filter((d) => rMap[d.id])
+          .map((d) => {
+            const b = d.data();
+            if (b.address) cities.add(b.address);
+            return { id: d.id, ...b, loan: rMap[d.id] };
+          });
+
+        cities.forEach(
+          (c) =>
+            (document.getElementById("city").innerHTML +=
+              `<option value="${c}">${c}</option>`),
+        );
+        window.filter();
+      });
+
+      window.filter = () => {
+        const s = document.getElementById("search").value.toLowerCase();
+        const c = document.getElementById("city").value;
+        const t = document.getElementById("type").value;
+
+        const html = data
+          .filter(
+            (b) =>
+              (b.firstName.toLowerCase().includes(s) ||
+               b.lastName.toLowerCase().includes(s) ||
+                (b.alias && b.alias.toLowerCase().includes(s))) &&
+              (!c || b.address === c) &&
+              (!t || b.loan.type === t),
+          )
+          .map(
+            (b) => `<tr>
+          <td><span class="fw-bold text-dark">${b.firstName} ${b.lastName}</span><br><small class="text-muted">${b.alias || ""}</small></td>
+          <td>${b.address || "N/A"}</td>
+          <td><span class="text-danger fw-bold">₹${b.loan.remainingAmount.toLocaleString()}</span><br><small class="text-muted">${b.loan.type}</small></td>
+          <td><input type="number" id="a-${b.id}" class="form-input" placeholder="0" style="padding: 0.5rem; width: 100px;"></td>
+          <td><button class="btn btn-view" onclick="pay('${b.id}','${b.loan.id}',${b.loan.remainingAmount},'${b.firstName}')">Record</button></td>
+        </tr>`,
+          )
+          .join("");
+        document.getElementById("list").innerHTML =
+          html ||
+          '<tr><td colspan="5" style="text-align:center;">No borrowers found.</td></tr>';
+      };
+
+      window.pay = async (bid, lid, bal, name) => {
+        const amt = Number(document.getElementById(`a-${bid}`).value);
+        if (
+          !amt ||
+          amt <= 0 ||
+          !confirm(`Record ₹${amt} for ${name}?\nNew Balance: ₹${bal - amt}`)
+        )
+          return;
+        try {
+          // Safety: verify the creditRecord actually belongs to this borrower
+          const crDoc = await getDoc(doc(db, "creditRecords", lid));
+          if (!crDoc.exists()) {
+            alert("Error: credit record not found. Aborting.");
+            console.error(`[PAYMENT] Credit record ${lid} not found`);
+            return;
+          }
+          const crData = crDoc.data();
+          if (crData.borrowerId !== bid) {
+            alert(
+              `Mismatch: selected borrower (${bid}) does not match loan's borrower (${crData.borrowerId}). Aborting.`,
+            );
+            console.error(
+              `[PAYMENT] Abort: borrower id mismatch. selected=${bid}, loan.borrowerId=${crData.borrowerId}`,
+            );
+            return;
+          }
+
+          console.log(
+            `[PAYMENT] Verified creditRecord ${lid} belongs to borrower ${bid}`,
+          );
+        } catch (verifyErr) {
+          console.error("[PAYMENT] Verification error:", verifyErr);
+          alert("Error verifying loan ownership. Aborting.");
+          return;
+        }
+
+        try {
+          console.log(
+            `[PAYMENT] Recording ₹${amt} for borrower ${bid}, credit record ${lid}`,
+          );
+
+          // Create transaction
+          await addDoc(collection(db, "transactions"), {
+            borrowerId: bid,
+            creditRecordId: lid,
+            amount: amt,
+            recordedBy: uid,
+            lenderId: uid, // NEW FIELD
+            date: serverTimestamp(),
+          });
+          console.log(`[PAYMENT] Transaction created successfully`);
+
+          // Update credit record
+          const up = { remainingAmount: increment(-amt) };
+          if (bal - amt <= 0) {
+            console.log(
+              `[PAYMENT] Loan finished. Setting status to finished and remainingAmount to 0`,
+            );
+            up.status = "finished";
+            up.remainingAmount = 0;
+          }
+          await updateDoc(doc(db, "creditRecords", lid), up);
+          console.log(
+            `[PAYMENT] Credit record updated. New remaining should be: ${bal - amt}`,
+          );
+
+          // Debug: read the updated credit record immediately and log it
+          try {
+            const updatedDoc = await getDoc(doc(db, "creditRecords", lid));
+            if (updatedDoc.exists()) {
+              console.log("[PAYMENT] Post-update creditRecord:", {
+                id: updatedDoc.id,
+                ...updatedDoc.data(),
+              });
+            } else {
+              console.warn(
+                "[PAYMENT] Post-update creditRecord: document not found",
+              );
+            }
+          } catch (readErr) {
+            console.error(
+              "[PAYMENT] Error reading updated creditRecord:",
+              readErr,
+            );
+          }
+
+          // --- CORRECTED NOTIFICATION CALL ---
+          // Passing 'bid' first so it matches the function definition
+          await NotificationService.notifyBorrower(bid, name, amt);
+
+          setTimeout(() => location.reload(), 1500);
+        } catch (e) {
+          console.error("[PAYMENT] Error occurred:", e);
+          alert("Error: " + e.message);
+        }
+      };
+    </script>
+  </body>
+</html>

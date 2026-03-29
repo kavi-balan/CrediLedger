@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Payments | CrediLedger</title>
+    <link rel="stylesheet" href="../css/style.css" />
+    <!-- Styles moved to style.css -->
+  </head>
+  <body>
+    <header class="dashboard-header">
+      <div class="user-info">
+        <h1>Payment History</h1>
+        <p>Your Digital Passbook</p>
+      </div>
+      <a
+        href="home.html"
+        class="btn btn-secondary"
+        style="text-decoration: none"
+        >Back</a
+      >
+    </header>
+
+    <main class="container">
+      <div class="card" id="payments-list">
+        <div class="text-center p-4 text-muted">
+          <p>Loading your records...</p>
+        </div>
+      </div>
+    </main>
+
+    <script type="module">
+      import { db } from "../js/firebase.js";
+      import {
+        collection,
+        query,
+        where,
+        getDocs,
+      } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+      // 1. UNIVERSAL LOGIN CHECK
+      const bId = localStorage.getItem("borrowerId");
+
+      if (!bId) {
+        window.location.href = "../auth/login.html";
+      } else {
+        loadTransactions(bId);
+      }
+
+      async function loadTransactions(borrowerId) {
+        const listDiv = document.getElementById("payments-list");
+
+        try {
+          // 2. Direct Query using Local ID (removed orderBy - will sort client-side)
+          const qT = query(
+            collection(db, "transactions"),
+            where("borrowerId", "==", borrowerId),
+          );
+
+          const tSnap = await getDocs(qT);
+          let html = "";
+
+          if (tSnap.empty) {
+            listDiv.innerHTML = `<div style="padding:30px; text-align:center; color:#95aac9;">No payment history found yet.</div>`;
+            return;
+          }
+
+          // Convert to array and sort by date descending (client-side)
+          const transactions = tSnap.docs
+            .map((doc) => ({ ...doc.data() }))
+            .sort((a, b) => {
+              const dateA = a.date?.seconds || 0;
+              const dateB = b.date?.seconds || 0;
+              return dateB - dateA; // Descending order
+            });
+
+          transactions.forEach((data) => {
+            const isReversal = Number(data.amount) < 0;
+
+            const d = data.date?.seconds
+              ? new Date(data.date.seconds * 1000)
+              : new Date();
+            const dateStr = d.toLocaleDateString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            });
+
+            const timeStr = d.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+
+            html += `
+                        <div class="list-item">
+                            <div class="txn-info" style="display: flex; flex-direction: column;">
+                                <span class="txn-date" style="font-weight: 700; color: var(--gray-900);">${dateStr}</span>
+                                <span class="txn-time" style="font-size: 0.75rem; color: var(--gray-500);">${isReversal ? "Entry Reversed" : "Confirmed"} at ${timeStr}</span>
+                            </div>
+                            <div class="txn-amount-group" style="text-align: right;">
+                                <span class="txn-amount" style="font-weight: 700; font-size: 1.125rem; display: block; color: ${isReversal ? "var(--danger)" : "var(--success)"};">
+                                    ${isReversal ? "" : "+"} ₹${Math.abs(data.amount).toLocaleString("en-IN")}
+                                    ${isReversal ? " (Dr)" : ""}
+                                </span>
+                                <span class="badge ${isReversal ? "badge-soft-danger" : "badge-soft-success"}" style="margin-top: 4px;">
+                                    ${isReversal ? "⚠ REVERSED" : "✔ VERIFIED"}
+                                </span>
+                            </div>
+                        </div>
+                    `;
+          });
+
+          listDiv.innerHTML = html;
+        } catch (error) {
+          console.error("Load Error:", error);
+          listDiv.innerHTML = `<div style="padding:30px; text-align:center; color:red;">Error loading records. Check your connection.</div>`;
+        }
+      }
+    </script>
+  </body>
+</html>
